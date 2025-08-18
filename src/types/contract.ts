@@ -39,3 +39,52 @@ export interface ContractSummary {
   pendingPayments: number;
   completedPayments: number;
 }
+
+// 發票相關類型定義
+export interface Invoice {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  clientName: string;
+  invoiceNumber: string;
+  amount: number;
+  currency: string;
+  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled';
+  dueDate: string;
+  issueDate?: string;
+  paidDate?: string;
+  paymentTermId: string;
+  paymentTermDescription: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  // 新增：自設定日期相關字段
+  customDueDate?: string;
+  isCustomDate: boolean;
+  originalDueDate?: string;
+}
+
+export interface InvoiceSummary {
+  totalInvoices: number;
+  draftInvoices: number;
+  sentInvoices: number;
+  paidInvoices: number;
+  overdueInvoices: number;
+  totalAmount: number;
+  pendingAmount: number;
+  overdueAmount: number;
+}
+
+export interface UpcomingInvoice {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  clientName: string;
+  expectedAmount: number;
+  currency: string;
+  expectedDate: string;
+  paymentTermDescription: string;
+  milestoneName?: string;
+  daysUntilDue: number;
+  priority: 'high' | 'medium' | 'low';
+}
