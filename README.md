@@ -1,6 +1,10 @@
 # 合約與付款期限管理系統
 
 這是一個使用 Next.js 15 和 SSG (Static Site Generation) 架構建立的現代化合約管理系統，專為企業客戶設計，提供完整的合約追蹤、里程碑管理和付款進度監控功能。
+<img width="1933" height="1172" alt="image" src="https://github.com/user-attachments/assets/7c2fa665-9243-4a81-b8b2-941224ee8c06" />
+<img width="1935" height="1075" alt="image" src="https://github.com/user-attachments/assets/34062e09-b62f-4c70-a45e-0c2b3e9b4822" />
+<img width="1901" height="845" alt="image" src="https://github.com/user-attachments/assets/e847a19b-a577-41ca-835f-7c6d1b95ca1c" />
+<img width="1933" height="1164" alt="image" src="https://github.com/user-attachments/assets/0722f349-5ea2-4f2c-b13e-b6d0ae4ad30b" />
 
 ## 🚀 主要功能
 
