@@ -1,6 +1,12 @@
 // 格式化貨幣
-export const formatCurrency = (amount: number, currency: string = 'TWD'): string => {
-  return new Intl.NumberFormat('zh-TW', {
+export const formatCurrency = (amount: number, currency: string = 'HKD'): string => {
+  // 如果金額大於 1,000,000，使用 k 單位
+  if (amount > 1000000) {
+    const kAmount = (amount / 1000).toFixed(0);
+    return `${currency} ${kAmount}k`;
+  }
+  
+  return new Intl.NumberFormat('zh-HK', {
     style: 'currency',
     currency: currency,
     minimumFractionDigits: 0

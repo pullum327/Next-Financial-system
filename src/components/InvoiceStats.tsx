@@ -3,12 +3,14 @@
 import { useState, useEffect } from 'react';
 import { FileText, Clock, CheckCircle, AlertCircle } from 'lucide-react';
 import { InvoiceSummary } from '../types/contract';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface InvoiceStatsProps {
   summary: InvoiceSummary;
 }
 
 export default function InvoiceStats({ summary }: InvoiceStatsProps) {
+  const { t } = useLanguage();
   const [isClient, setIsClient] = useState(false);
 
   useEffect(() => {
@@ -25,7 +27,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
               <FileText className="h-5 w-5 md:h-6 md:w-6 text-blue-600" />
             </div>
             <div className="ml-3 md:ml-4">
-              <p className="text-xs md:text-sm font-medium text-gray-600">總發票數</p>
+              <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.totalInvoices')}</p>
               <p className="text-xl md:text-2xl font-bold text-gray-900">-</p>
             </div>
           </div>
@@ -37,7 +39,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
               <Clock className="h-5 w-5 md:h-6 md:w-6 text-orange-600" />
             </div>
             <div className="ml-3 md:ml-4">
-              <p className="text-xs md:text-sm font-medium text-gray-600">待處理</p>
+              <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.pending')}</p>
               <p className="text-lg md:text-2xl font-bold text-gray-900">-</p>
             </div>
           </div>
@@ -49,7 +51,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
               <CheckCircle className="h-5 w-5 md:h-6 md:w-6 text-green-600" />
             </div>
             <div className="ml-3 md:ml-4">
-              <p className="text-xs md:text-sm font-medium text-gray-600">已付款</p>
+              <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.paid')}</p>
               <p className="text-lg md:text-2xl font-bold text-gray-900">-</p>
             </div>
           </div>
@@ -61,7 +63,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
               <AlertCircle className="h-5 w-5 md:h-6 md:w-6 text-red-600" />
             </div>
             <div className="ml-3 md:ml-4">
-              <p className="text-xs md:text-sm font-medium text-gray-600">逾期</p>
+              <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.overdue')}</p>
               <p className="text-lg md:text-2xl font-bold text-gray-900">-</p>
             </div>
           </div>
@@ -78,7 +80,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
             <FileText className="h-5 w-5 md:h-6 md:w-6 text-blue-600" />
           </div>
           <div className="ml-3 md:ml-4">
-            <p className="text-xs md:text-sm font-medium text-gray-600">總發票數</p>
+            <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.totalInvoices')}</p>
             <p className="text-xl md:text-2xl font-bold text-gray-900">{summary.totalInvoices}</p>
           </div>
         </div>
@@ -90,7 +92,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
             <Clock className="h-5 w-5 md:h-6 md:w-6 text-orange-600" />
           </div>
           <div className="ml-3 md:ml-4">
-            <p className="text-xs md:text-sm font-medium text-gray-600">待處理</p>
+            <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.pending')}</p>
             <p className="text-lg md:text-2xl font-bold text-gray-900">
               {summary.draftInvoices + summary.sentInvoices}
             </p>
@@ -104,7 +106,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
             <CheckCircle className="h-5 w-5 md:h-6 md:w-6 text-green-600" />
           </div>
           <div className="ml-3 md:ml-4">
-            <p className="text-xs md:text-sm font-medium text-gray-600">已付款</p>
+            <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.paid')}</p>
             <p className="text-lg md:text-2xl font-bold text-gray-900">{summary.paidInvoices}</p>
           </div>
         </div>
@@ -116,7 +118,7 @@ export default function InvoiceStats({ summary }: InvoiceStatsProps) {
             <AlertCircle className="h-5 w-5 md:h-6 md:w-6 text-red-600" />
           </div>
           <div className="ml-3 md:ml-4">
-            <p className="text-xs md:text-sm font-medium text-gray-600">逾期</p>
+            <p className="text-xs md:text-sm font-medium text-gray-600">{t('invoices.overdue')}</p>
             <p className="text-lg md:text-2xl font-bold text-gray-900">{summary.overdueInvoices}</p>
           </div>
         </div>

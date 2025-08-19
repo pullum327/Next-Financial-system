@@ -1,143 +1,169 @@
 'use client';
 
-import { useState } from 'react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
-import { Calendar, DollarSign, FileText, Users, TrendingUp } from 'lucide-react';
-import { mockContracts } from '../data/mockData';
-import { Contract, ContractSummary } from '../types/contract';
+import { useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import Navigation from '../components/Navigation';
-import { useMemo, useCallback } from 'react';
-
-const COLORS = ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe'];
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { useInvoices } from '../contexts/InvoiceContext';
+import { useContracts } from '../contexts/ContractContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import GlobalAmountDisplay from '../components/GlobalAmountDisplay';
+import ContractModal from '../components/ContractModal';
+import { Contract } from '../types/contract';
 
 export default function HomePage() {
-  const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
+  const { t } = useLanguage();
+  const router = useRouter();
+  
+  const { 
+    amountSummary,
+    loading: invoicesLoading, 
+    error: invoicesError 
+  } = useInvoices();
 
-  // 計算摘要統計（memoized）
-  const summary: ContractSummary = useMemo(() => ({
-    totalContracts: mockContracts.length,
-    activeContracts: mockContracts.filter(c => c.status === 'active').length,
-    totalValue: mockContracts.reduce((sum, c) => sum + c.totalValue, 0),
-    pendingPayments: mockContracts.reduce((sum, c) =>
-      sum + c.paymentTerms
-        .filter(pt => pt.status === 'pending')
-        .reduce((ptSum, pt) => ptSum + (c.totalValue * pt.percentage / 100), 0),
-      0
-    ),
-    completedPayments: mockContracts.reduce((sum, c) =>
-      sum + c.paymentTerms
-        .filter(pt => pt.status === 'completed')
-        .reduce((ptSum, pt) => ptSum + (c.totalValue * pt.percentage / 100), 0),
-      0
-    )
-  }), []);
+  const {
+    contracts,
+    contractSummary,
+    loading: contractsLoading,
+    error: contractsError,
+    addContract
+  } = useContracts();
 
-  // 準備圓餅圖資料（memoized）
-  const paymentChartData = useMemo(() => ([
-    { name: '已完成付款', value: summary.completedPayments, color: '#22c55e' },
-    { name: '待付款', value: summary.pendingPayments, color: '#f59e0b' }
-  ]), [summary.completedPayments, summary.pendingPayments]);
+  const [isContractModalOpen, setIsContractModalOpen] = useState(false);
 
-  const contractValueData = useMemo(() => (
-    mockContracts.map(contract => ({
-      name: contract.clientName,
-      value: contract.totalValue,
-      color: COLORS[parseInt(contract.id) % COLORS.length]
-    }))
-  ), []);
+  // 計算付款條件圖表數據
+  const paymentTermsData = useMemo(() => {
+    // 從實際合約數據計算付款條件分布
+    const totalValue = contracts.reduce((sum, c) => sum + c.totalValue, 0);
+    if (totalValue === 0) {
+      return [
+        { name: t('dashboard.prepayment'), value: 30, color: '#3B82F6' },
+        { name: t('dashboard.milestonePayment'), value: 40, color: '#10B981' },
+        { name: t('dashboard.completionPayment'), value: 30, color: '#F59E0B' }
+      ];
+    }
 
-  const formatCurrency = useCallback((amount: number) => {
-    return new Intl.NumberFormat('zh-TW', {
-      style: 'currency',
-      currency: 'TWD',
-      minimumFractionDigits: 0
-    }).format(amount);
-  }, []);
+    // 計算實際的付款條件分布
+    const paymentTerms = contracts.flatMap(c => c.paymentTerms);
+    const termGroups = {
+      [t('dashboard.prepayment')]: 0,
+      [t('dashboard.milestonePayment')]: 0,
+      [t('dashboard.completionPayment')]: 0
+    };
 
-  const formatDate = useCallback((dateString: string) => {
-    return new Date(dateString).toLocaleDateString('zh-TW');
-  }, []);
+    paymentTerms.forEach(term => {
+      // 找到對應的合約來計算金額
+      const contract = contracts.find(c => c.paymentTerms.some(pt => pt.id === term.id));
+      if (contract) {
+        const amount = (contract.totalValue * term.percentage / 100);
+        if (term.description.includes('預付') || term.description.includes('簽約')) {
+          termGroups[t('dashboard.prepayment')] += amount;
+        } else if (term.description.includes('里程碑') || term.description.includes('階段')) {
+          termGroups[t('dashboard.milestonePayment')] += amount;
+        } else {
+          termGroups[t('dashboard.completionPayment')] += amount;
+        }
+      }
+    });
 
-  // 提供穩定的標籤/格式函式（避免每次 render 產生新函式）
-  const renderPieLabel = useCallback(({ name, percent }: { name: string; percent: number }) => (
-    `${name} ${(percent * 100).toFixed(0)}%`
-  ), []);
+    const total = Object.values(termGroups).reduce((sum, val) => sum + val, 0);
+    if (total === 0) {
+      return [
+        { name: t('dashboard.prepayment'), value: 30, color: '#3B82F6' },
+        { name: t('dashboard.milestonePayment'), value: 40, color: '#10B981' },
+        { name: t('dashboard.completionPayment'), value: 30, color: '#F59E0B' }
+      ];
+    }
 
-  const tooltipCurrencyFormatter = useCallback((value: number | string) => {
-    return formatCurrency(Number(value));
-  }, [formatCurrency]);
+    return [
+      { 
+        name: t('dashboard.prepayment'), 
+        value: Math.round((termGroups[t('dashboard.prepayment')] / total) * 100), 
+        color: '#3B82F6' 
+      },
+      { 
+        name: t('dashboard.milestonePayment'), 
+        value: Math.round((termGroups[t('dashboard.milestonePayment')] / total) * 100), 
+        color: '#10B981' 
+      },
+      { 
+        name: t('dashboard.completionPayment'), 
+        value: Math.round((termGroups[t('dashboard.completionPayment')] / total) * 100), 
+        color: '#F59E0B' 
+      }
+    ];
+  }, [contracts, t]);
 
-  // 圖表元素本身也 memo 化，避免父層其他狀態變更導致重建
-  const paymentPieElement = useMemo(() => (
-    <ResponsiveContainer width="100%" height={250} className="sm:h-[300px]">
-      <PieChart>
-        <Pie
-          data={paymentChartData}
-          cx="50%"
-          cy="50%"
-          labelLine={false}
-          label={renderPieLabel}
-          outerRadius={70}
-          fill="#8884d8"
-          dataKey="value"
-        >
-          {paymentChartData.map((entry, index) => (
-            <Cell key={`cell-pay-${index}`} fill={entry.color} />
-          ))}
-        </Pie>
-        <Tooltip formatter={tooltipCurrencyFormatter} />
-        <Legend />
-      </PieChart>
-    </ResponsiveContainer>
-  ), [paymentChartData, renderPieLabel, tooltipCurrencyFormatter]);
+  // 處理新增合約
+  const handleAddContract = (contract: Contract) => {
+    addContract(contract);
+    alert(t('contracts.createSuccess'));
+  };
 
-  const contractValuePieElement = useMemo(() => (
-    <ResponsiveContainer width="100%" height={250} className="sm:h-[300px]">
-      <PieChart>
-        <Pie
-          data={contractValueData}
-          cx="50%"
-          cy="50%"
-          labelLine={false}
-          label={renderPieLabel}
-          outerRadius={70}
-          fill="#8884d8"
-          dataKey="value"
-        >
-          {contractValueData.map((entry, index) => (
-            <Cell key={`cell-val-${index}`} fill={entry.color} />
-          ))}
-        </Pie>
-        <Tooltip formatter={tooltipCurrencyFormatter} />
-        <Legend />
-      </PieChart>
-    </ResponsiveContainer>
-  ), [contractValueData, renderPieLabel, tooltipCurrencyFormatter]);
+  // 顯示加載狀態
+  if (invoicesLoading || contractsLoading) {
+    return (
+      <div className="min-h-screen">
+        <Navigation />
+        <div className="flex items-center justify-center min-h-screen">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-600 mx-auto"></div>
+            <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">{t('common.loading')}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 顯示錯誤狀態
+  if (invoicesError || contractsError) {
+    return (
+      <div className="min-h-screen">
+        <Navigation />
+        <div className="flex items-center justify-center min-h-screen">
+          <div className="text-center">
+            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+              <p className="font-bold">{t('common.error')}</p>
+              <p>{invoicesError || contractsError}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen">
-      {/* 導航欄 */}
       <Navigation />
       
       {/* 頁面標題 */}
       <div className="bg-white/90 backdrop-blur-md shadow-lg border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
-          <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold gradient-text mb-2 md:mb-3">合約與付款期限管理系統</h1>
-          <p className="text-base md:text-lg text-gray-600">追蹤客戶合約、里程碑與付款進度</p>
+          <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold gradient-text mb-2 md:mb-3">
+            {t('dashboard.title')}
+          </h1>
+          <p className="text-base md:text-lg text-gray-600">
+            {t('dashboard.description')}
+          </p>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
-        {/* 統計卡片 */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 md:gap-6 mb-6 md:mb-8">
+        {/* 全局金額統計顯示 */}
+        <GlobalAmountDisplay />
+
+        {/* 合約摘要統計 */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
           <div className="stat-card animate-fade-in-up" style={{animationDelay: '0.1s'}}>
             <div className="flex items-center">
               <div className="stat-icon">
-                <FileText className="h-5 w-5 md:h-6 md:w-6 text-blue-600" />
+                <svg className="h-5 w-5 md:h-6 md:w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
               </div>
               <div className="ml-3 md:ml-4">
-                <p className="text-xs md:text-sm font-medium text-gray-600">總合約數</p>
-                <p className="text-xl md:text-2xl font-bold text-gray-900">{summary.totalContracts}</p>
+                <p className="text-xs md:text-sm font-medium text-gray-600">{t('dashboard.totalContracts')}</p>
+                <p className="text-xl md:text-2xl font-bold text-gray-900">{contractSummary.totalContracts}</p>
               </div>
             </div>
           </div>
@@ -145,11 +171,13 @@ export default function HomePage() {
           <div className="stat-card animate-fade-in-up" style={{animationDelay: '0.2s'}}>
             <div className="flex items-center">
               <div className="stat-icon">
-                <TrendingUp className="h-5 w-5 md:h-6 md:w-6 text-green-600" />
+                <svg className="h-5 w-5 md:h-6 md:w-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
               </div>
               <div className="ml-3 md:ml-4">
-                <p className="text-xs md:text-sm font-medium text-gray-600">活躍合約</p>
-                <p className="text-xl md:text-2xl font-bold text-gray-900">{summary.activeContracts}</p>
+                <p className="text-xs md:text-sm font-medium text-gray-600">{t('dashboard.activeContracts')}</p>
+                <p className="text-xl md:text-2xl font-bold text-gray-900">{contractSummary.activeContracts}</p>
               </div>
             </div>
           </div>
@@ -157,11 +185,19 @@ export default function HomePage() {
           <div className="stat-card animate-fade-in-up" style={{animationDelay: '0.3s'}}>
             <div className="flex items-center">
               <div className="stat-icon">
-                <DollarSign className="h-5 w-5 md:h-6 md:w-6 text-purple-600" />
+                <svg className="h-5 w-5 md:h-6 md:w-6 text-yellow-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
+                </svg>
               </div>
               <div className="ml-3 md:ml-4">
-                <p className="text-xs md:text-sm font-medium text-gray-600">合約總值</p>
-                <p className="text-lg md:text-2xl font-bold text-gray-900">{formatCurrency(summary.totalValue)}</p>
+                <p className="text-xs md:text-sm font-medium text-gray-600">{t('dashboard.totalValue')}</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">
+                  {new Intl.NumberFormat('zh-TW', {
+                    style: 'currency',
+                    currency: 'TWD',
+                    minimumFractionDigits: 0
+                  }).format(contractSummary.totalValue)}
+                </p>
               </div>
             </div>
           </div>
@@ -169,217 +205,116 @@ export default function HomePage() {
           <div className="stat-card animate-fade-in-up" style={{animationDelay: '0.4s'}}>
             <div className="flex items-center">
               <div className="stat-icon">
-                <Calendar className="h-5 w-5 md:h-6 md:w-6 text-orange-600" />
+                <svg className="h-5 w-5 md:h-6 md:w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                </svg>
               </div>
               <div className="ml-3 md:ml-4">
-                <p className="text-xs md:text-sm font-medium text-gray-600">待付款</p>
-                <p className="text-lg md:text-2xl font-bold text-gray-900">{formatCurrency(summary.pendingPayments)}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="stat-card animate-fade-in-up sm:col-span-2 lg:col-span-1" style={{animationDelay: '0.5s'}}>
-            <div className="flex items-center">
-              <div className="stat-icon">
-                <Users className="h-5 w-5 md:h-6 md:w-6 text-teal-600" />
-              </div>
-              <div className="ml-3 md:ml-4">
-                <p className="text-xs md:text-sm font-medium text-gray-600">已完成付款</p>
-                <p className="text-lg md:text-2xl font-bold text-gray-900">{formatCurrency(summary.completedPayments)}</p>
+                <p className="text-xs md:text-sm font-medium text-gray-600">{t('dashboard.pendingPayments')}</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">
+                  {new Intl.NumberFormat('zh-TW', {
+                    style: 'currency',
+                    currency: 'TWD',
+                    minimumFractionDigits: 0
+                  }).format(contractSummary.pendingPayments)}
+                </p>
               </div>
             </div>
           </div>
         </div>
 
-        {/* 圖表區域 */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 mb-6 md:mb-8">
-          {/* 付款進度圓餅圖 */}
-          <div className="chart-container animate-fade-in-up" style={{animationDelay: '0.6s'}}>
-            <h3 className="text-lg md:text-xl font-semibold text-gray-900 mb-4 md:mb-6">付款進度概覽</h3>
-            {paymentPieElement}
+        {/* 付款條件圓餅圖 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+          <div className="card p-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('dashboard.paymentTerms')}</h3>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={paymentTermsData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, value }) => `${name} ${value}%`}
+                    outerRadius={80}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {paymentTermsData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
           </div>
 
-          {/* 合約價值分布圓餅圖 */}
-          <div className="chart-container animate-fade-in-up" style={{animationDelay: '0.7s'}}>
-            <h3 className="text-lg md:text-xl font-semibold text-gray-900 mb-4 md:mb-6">合約價值分布</h3>
-            {contractValuePieElement}
+          <div className="card p-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('dashboard.systemOverview')}</h3>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
+                <span className="text-sm text-gray-600">{t('dashboard.invoices')}</span>
+                <span className="text-sm font-medium text-blue-600">{t('dashboard.complete')}</span>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
+                <span className="text-sm text-gray-600">{t('dashboard.contracts')}</span>
+                <span className="text-sm font-medium text-green-600">{t('dashboard.complete')}</span>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-purple-50 rounded-lg">
+                <span className="text-sm text-gray-600">{t('dashboard.financialAnalysis')}</span>
+                <span className="text-sm font-medium text-purple-600">{t('dashboard.complete')}</span>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
+                <span className="text-sm text-gray-600">{t('dashboard.dataSync')}</span>
+                <span className="text-sm font-medium text-amber-600">{t('dashboard.realtime')}</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* 合約列表 */}
-        <div className="table-container animate-fade-in-up" style={{animationDelay: '0.8s'}}>
-          <div className="table-header">
-            <h3 className="text-lg md:text-xl font-semibold text-gray-900">合約列表</h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gradient-to-r from-gray-50 to-gray-100">
-                <tr>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    客戶名稱
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">
-                    合約編號
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
-                    開始日期
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">
-                    結束日期
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    合約金額
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    狀態
-                  </th>
-                  <th className="px-3 py-3 md:px-6 md:py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    操作
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {mockContracts.map((contract) => (
-                  <tr key={contract.id} className="table-row">
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                      {contract.clientName}
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm text-gray-500 hidden sm:table-cell">
-                      {contract.contractNumber}
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm text-gray-500 hidden md:table-cell">
-                      {formatDate(contract.startDate)}
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm text-gray-500 hidden lg:table-cell">
-                      {formatDate(contract.endDate)}
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm text-gray-500">
-                      {formatCurrency(contract.totalValue)}
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap">
-                      <span className={`status-badge ${
-                        contract.status === 'active' 
-                          ? 'status-active' 
-                          : contract.status === 'completed'
-                          ? 'status-completed'
-                          : 'status-cancelled'
-                      }`}>
-                        {contract.status === 'active' ? '進行中' : 
-                         contract.status === 'completed' ? '已完成' : '已取消'}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 md:px-6 md:py-4 whitespace-nowrap text-sm text-gray-500">
-                      <button
-                        onClick={() => setSelectedContract(contract)}
-                        className="btn-secondary"
-                      >
-                        查看詳情
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* 快速操作 */}
+        <div className="card p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('dashboard.quickActions')}</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <button 
+              className="btn-primary"
+              onClick={() => setIsContractModalOpen(true)}
+            >
+              <svg className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+              </svg>
+              {t('dashboard.addContract')}
+            </button>
+            <button 
+              className="btn-secondary"
+              onClick={() => router.push('/invoices')}
+            >
+              <svg className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              {t('dashboard.viewInvoices')}
+            </button>
+            <button 
+              className="btn-secondary"
+              onClick={() => router.push('/insights')}
+            >
+              <svg className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+              {t('dashboard.financialAnalysis')}
+            </button>
+
           </div>
         </div>
       </div>
 
-      {/* 合約詳情彈出視窗 */}
-      {selectedContract && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <div className="mt-3">
-              <div className="flex justify-between items-center mb-4 md:mb-6">
-                <h3 className="text-lg md:text-xl font-semibold text-gray-900">
-                  {selectedContract.clientName} - 合約詳情
-                </h3>
-                <button
-                  onClick={() => setSelectedContract(null)}
-                  className="text-gray-400 hover:text-gray-600 transition-colors duration-200"
-                >
-                  <svg className="h-5 w-5 md:h-6 md:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              <div className="space-y-4 md:space-y-6">
-                <div className="card p-4 md:p-6">
-                  <h4 className="font-semibold text-gray-900 mb-3 md:mb-4 text-base md:text-lg">基本資訊</h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 text-sm">
-                    <div>
-                      <span className="text-gray-600">合約編號：</span>
-                      <span className="font-medium">{selectedContract.contractNumber}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-600">合約金額：</span>
-                      <span className="font-medium">{formatCurrency(selectedContract.totalValue)}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-600">開始日期：</span>
-                      <span className="font-medium">{formatDate(selectedContract.startDate)}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-600">結束日期：</span>
-                      <span className="font-medium">{formatDate(selectedContract.endDate)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="card p-4 md:p-6">
-                  <h4 className="font-semibold text-gray-900 mb-3 md:mb-4 text-base md:text-lg">付款條件</h4>
-                  <div className="space-y-2 md:space-y-3">
-                    {selectedContract.paymentTerms.map((term) => (
-                      <div key={term.id} className="flex justify-between items-center p-3 md:p-4 bg-gray-50 rounded-lg">
-                        <div>
-                          <p className="font-medium text-sm md:text-base">{term.description}</p>
-                          <p className="text-xs md:text-sm text-gray-600">
-                            目標日期：{formatDate(term.targetDate)} | 
-                            百分比：{term.percentage}%
-                          </p>
-                        </div>
-                        <span className={`status-badge ${
-                          term.status === 'completed' 
-                            ? 'status-completed' 
-                            : 'status-pending'
-                        }`}>
-                          {term.status === 'completed' ? '已完成' : '待付款'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="card p-4 md:p-6">
-                  <h4 className="font-semibold text-gray-900 mb-3 md:mb-4 text-base md:text-lg">里程碑</h4>
-                  <div className="space-y-2 md:space-y-3">
-                    {selectedContract.milestones.map((milestone) => (
-                      <div key={milestone.id} className="flex justify-between items-center p-3 md:p-4 bg-gray-50 rounded-lg">
-                        <div>
-                          <p className="font-medium text-sm md:text-base">{milestone.name}</p>
-                          <p className="text-xs md:text-sm text-gray-600">
-                            截止日期：{formatDate(milestone.dueDate)}
-                          </p>
-                        </div>
-                        <span className={`status-badge ${
-                          milestone.status === 'completed' 
-                            ? 'status-completed'
-                            : milestone.status === 'in-progress'
-                            ? 'status-in-progress'
-                            : 'status-pending'
-                        }`}>
-                          {milestone.status === 'completed' ? '已完成' : 
-                           milestone.status === 'in-progress' ? '進行中' : '待開始'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 新增合約彈出視窗 */}
+      <ContractModal
+        isOpen={isContractModalOpen}
+        onClose={() => setIsContractModalOpen(false)}
+        onSave={handleAddContract}
+      />
     </div>
   );
 }
